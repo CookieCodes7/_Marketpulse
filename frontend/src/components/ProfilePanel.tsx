@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useLocation } from 'wouter';
+import { supabase } from '@/lib/supabase';
 
 interface ProfilePanelProps {
   open: boolean;
@@ -26,6 +27,7 @@ export default function ProfilePanel({ open, onClose, watchlistCount = 0, active
   const [notifAlert, setNotifAlert] = useState(false);
   const [compactMode, setCompactMode] = useState(false);
 
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -37,11 +39,10 @@ export default function ProfilePanel({ open, onClose, watchlistCount = 0, active
 
   if (!user) return null;
 
-  const handleAvatarClick = () => fileRef.current?.click();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-  e.target.value = '';
-  window.alert('Profile photo uploads will be enabled in the next step.');
+const handleAvatarClick = () => {
+  fileInputRef.current?.click();
 };
 
 const handleSave = async () => {
@@ -58,12 +59,61 @@ const handleSave = async () => {
   } catch (error) {
     console.error('Profile update failed:', error);
     window.alert(
-      error instanceof Error
-        ? error.message
-        : 'Could not save your profile.'
+      error instanceof Error ? error.message : 'Could not save your profile.'
     );
   } finally {
     setSaving(false);
+  }
+};
+
+const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+
+  if (!file) return;
+
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    window.alert('Please select a JPG, PNG or WebP image.');
+    return;
+  }
+
+  if (file.size > 2 * 1024 * 1024) {
+    window.alert('Image must be smaller than 2 MB.');
+    return;
+  }
+
+  try {
+    const extension = file.type.split('/')[1];
+    const filePath = `${user.id}/${Date.now()}.${extension}`;
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+
+console.log('Avatar upload check:', {
+  profileUserId: user.id,
+  authenticatedUserId: authData.user?.id,
+  authError,
+  filePath,
+});
+
+    const { error: uploadError } = await supabase.storage
+      .from('profile-avatars')
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: file.type,
+      });
+
+    if (uploadError) throw uploadError;
+
+    const { data } = supabase.storage
+      .from('profile-avatars')
+      .getPublicUrl(filePath);
+
+    await updateProfile({ avatar: data.publicUrl });
+  } catch (error) {
+    console.error('Avatar upload failed:', error);
+    window.alert(
+      error instanceof Error ? error.message : 'Could not upload profile picture.'
+    );
   }
 };
 
@@ -120,6 +170,13 @@ const handleSave = async () => {
           <span style={{ fontSize: 11, fontWeight: 700, color: ACCENT, letterSpacing: 1.5 }}>{t('prof_title')}</span>
           <button onClick={onClose} style={ghostBtn} title="Close">✕</button>
         </div>
+        <input
+  ref={fileInputRef}
+  type="file"
+  accept="image/jpeg,image/png,image/webp"
+  onChange={handleFileChange}
+  style={{ display: 'none' }}
+/>
 
         {/* Avatar + name hero */}
         <div style={{

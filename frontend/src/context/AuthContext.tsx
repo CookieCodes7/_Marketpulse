@@ -23,6 +23,7 @@ export interface AuthUser {
 type ProfileUpdates = {
   name?: string;
   bio?: string;
+  avatar?: string;
 };
 
 interface AuthContextValue {
@@ -194,9 +195,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const fullName = updates.name?.trim();
 
     const databaseUpdates: {
-      full_name?: string;
-      bio?: string;
-    } = {};
+  full_name?: string;
+  bio?: string;
+  avatar_url?: string;
+} = {};
 
     if (fullName !== undefined) {
       if (!fullName) throw new Error('Name cannot be empty.');
@@ -206,6 +208,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (updates.bio !== undefined) {
       databaseUpdates.bio = updates.bio.trim();
     }
+    if (updates.avatar !== undefined) {
+  databaseUpdates.avatar_url = updates.avatar;
+}
 
     if (Object.keys(databaseUpdates).length === 0) return;
 
@@ -233,7 +238,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         : current
     );
+    
   };
+
+  
 
   return (
     <AuthContext.Provider
