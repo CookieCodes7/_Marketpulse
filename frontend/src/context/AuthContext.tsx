@@ -1,6 +1,16 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  ReactNode,
+} from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 
 export interface AuthUser {
+  id: string;
   name: string;
   email: string;
   initials: string;
@@ -12,84 +22,145 @@ export interface AuthUser {
 
 interface AuthContextValue {
   user: AuthUser | null;
+  loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (name: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  signup: (name: string, email: string, password: string) => Promise<boolean>;
+  logout: () => Promise<void>;
   updateProfile: (updates: Partial<AuthUser>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const STORAGE_KEY = 'mp_user';
-
 function deriveInitials(name: string) {
-  const words = name.trim().split(' ');
-  return words.length >= 2
-    ? (words[0][0] + words[words.length - 1][0]).toUpperCase()
-    : name.slice(0, 2).toUpperCase();
+  const words = name.trim().split(/\s+/).filter(Boolean);
+
+  if (words.length >= 2) {
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  }
+
+  return name.slice(0, 2).toUpperCase();
+}
+
+function mapSupabaseUser(authUser: SupabaseUser): AuthUser {
+  const name =
+    authUser.user_metadata?.full_name ||
+    authUser.user_metadata?.name ||
+    authUser.email?.split('@')[0] ||
+    'User';
+
+  return {
+    id: authUser.id,
+    name,
+    email: authUser.email ?? '',
+    initials: deriveInitials(name),
+    bio: authUser.user_metadata?.bio ?? '',
+    plan: 'free',
+    joinedAt: authUser.created_at,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (user) localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-    else localStorage.removeItem(STORAGE_KEY);
-  }, [user]);
+    let mounted = true;
 
-  const login = async (email: string, _password: string) => {
-    await new Promise(r => setTimeout(r, 800));
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const existing: AuthUser = JSON.parse(stored);
-      if (existing.email.toLowerCase() === email.toLowerCase()) {
-        setUser(existing);
-        return;
-      }
-    }
-    const name = email.split('@')[0];
-    const initials = name.slice(0, 2).toUpperCase();
-    setUser({ name, email: email.toLowerCase(), initials, plan: 'free', joinedAt: new Date().toISOString() });
-  };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
 
-  const signup = async (name: string, email: string, _password: string) => {
-    await new Promise(r => setTimeout(r, 900));
-    setUser({
-      name: name.trim(),
-      email: email.toLowerCase(),
-      initials: deriveInitials(name),
-      plan: 'free',
-      joinedAt: new Date().toISOString(),
+      setUser(session?.user ? mapSupabaseUser(session.user) : null);
+      setLoading(false);
     });
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+
+      if (error) {
+        console.error('Could not restore Supabase session:', error.message);
+        setUser(null);
+      } else {
+        setUser(data.session?.user ? mapSupabaseUser(data.session.user) : null);
+      }
+
+      setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const login = async (email: string, password: string) => {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+
+    if (error) throw error;
   };
 
-  const logout = () => setUser(null);
+  // Returns true when a session is created immediately.
+  // With email confirmation enabled, this will normally return false.
+  const signup = async (
+    name: string,
+    email: string,
+    password: string
+  ): Promise<boolean> => {
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        data: {
+          full_name: name.trim(),
+        },
+        emailRedirectTo: window.location.origin,
+      },
+    });
 
+    if (error) throw error;
+
+    return Boolean(data.session);
+  };
+
+  const logout = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+  };
+
+  // Profile persistence will be connected to the profiles table in Step 4.
   const updateProfile = (updates: Partial<AuthUser>) => {
-    setUser(prev => {
-      if (!prev) return prev;
-      const next = { ...prev, ...updates };
-      if (updates.name) next.initials = deriveInitials(updates.name);
+    setUser((previous) => {
+      if (!previous) return previous;
+
+      const next = { ...previous, ...updates };
+
+      if (updates.name) {
+        next.initials = deriveInitials(updates.name);
+      }
+
       return next;
     });
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, signup, logout, updateProfile }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, signup, logout, updateProfile }}
+    >
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+
+  return context;
 }

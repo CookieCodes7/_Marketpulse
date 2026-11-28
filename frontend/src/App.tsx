@@ -10,17 +10,20 @@ import LandingPage from "@/pages/LandingPage";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 
+
 function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [, navigate] = useLocation();
 
   useEffect(() => {
-    if (!user) navigate("/landing");
-  }, [user, navigate]);
+    if (!loading && !user) navigate('/landing');
+  }, [user, loading, navigate]);
 
-  if (!user) return null;
+  if (loading || !user) return null;
+
   return <>{children}</>;
 }
+
 
 function Router() {
   return (
