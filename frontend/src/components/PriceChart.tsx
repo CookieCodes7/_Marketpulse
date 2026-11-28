@@ -132,7 +132,7 @@ export default function PriceChart({
         lineColor: effectiveAccent,
         topColor: effectiveAccent + '25',
         bottomColor: 'transparent',
-        lineWidth: 1.5,
+        lineWidth: 2,
         crosshairMarkerVisible: true,
         crosshairMarkerRadius: 3,
         crosshairMarkerBackgroundColor: effectiveAccent,

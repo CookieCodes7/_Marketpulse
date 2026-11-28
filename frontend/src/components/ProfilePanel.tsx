@@ -39,25 +39,44 @@ export default function ProfilePanel({ open, onClose, watchlistCount = 0, active
 
   const handleAvatarClick = () => fileRef.current?.click();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => updateProfile({ avatar: reader.result as string });
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
+const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  e.target.value = '';
+  window.alert('Profile photo uploads will be enabled in the next step.');
+};
 
-  const handleSave = async () => {
-    setSaving(true);
-    await new Promise(r => setTimeout(r, 400));
-    updateProfile({ name: editName.trim() || user.name, bio: editBio.trim() });
-    setSaving(false);
+const handleSave = async () => {
+  setSaving(true);
+
+  try {
+    await updateProfile({
+      name: editName.trim() || user.name,
+      bio: editBio.trim(),
+    });
+
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
-  };
+  } catch (error) {
+    console.error('Profile update failed:', error);
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : 'Could not save your profile.'
+    );
+  } finally {
+    setSaving(false);
+  }
+};
 
-  const handleLogout = () => { onClose(); logout(); navigate('/landing'); };
+ const handleLogout = async () => {
+  try {
+    await logout();
+    onClose();
+    navigate('/landing');
+  } catch (error) {
+    console.error('Logout failed:', error);
+    window.alert('Could not log out. Please try again.');
+  }
+};
 
   const joinedDate = user.joinedAt
     ? new Date(user.joinedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
@@ -257,7 +276,7 @@ export default function ProfilePanel({ open, onClose, watchlistCount = 0, active
                     color: '#f5c242', fontFamily: 'IBM Plex Mono, monospace',
                     fontSize: 10, fontWeight: 700, cursor: 'pointer', letterSpacing: 0.5,
                   }}
-                  onClick={() => updateProfile({ plan: 'pro' })}
+                  disabled
                 >{t('btn_upgrade')}</button>
               </div>
             )}
